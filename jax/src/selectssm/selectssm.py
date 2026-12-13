@@ -229,8 +229,8 @@ class SelectiveSSM(nn.Module):
         input, nor rotates).  Outputs at real positions then equal those of the unpadded
         sequence, provided the padding comes after all real positions -- in either
         direction, including reverse=True, which scans the padding first and so starts
-        the real data from the zero state, as in the unpadded case.  Reverse mode
-        requires legacy_reverse_skip=False.  Outputs at padded positions are set to zero.
+        the real data from the zero state, as in the unpadded case.  Not supported with
+        legacy_reverse_skip=True in reverse mode.  Outputs at padded positions are set to zero.
 
     state: streaming state (see `selective_ssm_initial_state`).  When given, the call
         continues a sequence where an earlier call stopped, and returns (y, new_state).
@@ -269,15 +269,14 @@ class SelectiveSSM(nn.Module):
 
     activation: str = "silu"
 
-    # Reverse mode only.  The original code adds the D skip term u*D *after* flipping the
-    # output back, while u is still in flipped order, so the output at position t gets the
-    # skip term of the mirrored position L-1-t.  That makes outputs depend on the total
+    # Reverse mode only.  Versions before 0.2.0 added the D skip term u*D *after* flipping
+    # the output back, while u was still in flipped order, so the output at position t got
+    # the skip term of the mirrored position L-1-t.  That made outputs depend on the total
     # sequence length, breaking exact padding (`mask`), chunked-vs-whole inference and
-    # length generalization.  False adds the skip term in the scan orientation (the
-    # intended anti-causal model).  The default, True, keeps the original behaviour so
-    # that existing checkpoints and the cross-language fixtures are unchanged; new models
-    # should set False.
-    legacy_reverse_skip: bool = True
+    # length generalization.  The default, False, adds the skip term in the scan
+    # orientation (the intended anti-causal model).  Set True only to reproduce outputs of
+    # reverse / bidirectional / RCPS models trained with selectssm < 0.2.0.
+    legacy_reverse_skip: bool = False
 
     diagnostics: dict = field(default_factory=dict)
 

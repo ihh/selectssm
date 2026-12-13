@@ -112,7 +112,7 @@ Padded positions become exact no-ops. The SSM input is zeroed there, and so are 
 then equal those of each unpadded sequence, in both scan directions. This is the same
 mechanism `ssm_chunked_scan` already uses for chunk-size padding. Not supported with
 `norm_type="batch"` or `"group"`, whose statistics would include the padding. In reverse
-mode, masking requires `legacy_reverse_skip=False` (see below).
+mode, masking is not supported with `legacy_reverse_skip=True` (see below).
 
 ## Streaming (`state`)
 
@@ -134,13 +134,16 @@ different lengths. `ssm_chunked_scan` exposes the same thing through `initial_st
 
 ## Reverse-mode skip term (`legacy_reverse_skip`)
 
-The original reverse mode adds the `D` skip term after flipping the output back, while `u`
-is still in flipped order. So the output at position `t` gets the skip term of the mirrored
-position `L-1-t`, and outputs depend on the total sequence length. `legacy_reverse_skip=False`
-adds the skip term in the scan orientation, which gives the intended anti-causal model. The
-default (`True`) keeps the original behaviour, so existing checkpoints and the
-cross-language fixtures are unchanged. New models should set `False`, for
-`BidirectionalMamba` via `ssm_args={"legacy_reverse_skip": False}`.
+Before 0.2.0, reverse mode added the `D` skip term after flipping the output back, while `u`
+was still in flipped order. So the output at position `t` got the skip term of the mirrored
+position `L-1-t`, and outputs depended on the total sequence length. Since 0.2.0 the skip
+term is added in the scan orientation, which gives the intended anti-causal model.
+
+This changes the outputs of every model with a reverse direction: `SelectiveSSM(reverse=True)`,
+`BidirectionalMamba` and `RCPSWrapper`. Parameter shapes are unchanged, so old checkpoints
+still load, but they compute something different. To reproduce a model trained with an
+earlier version, set `legacy_reverse_skip=True` (for `BidirectionalMamba`, via
+`ssm_args={"legacy_reverse_skip": True}`). Causal models are unaffected.
 
 ## Testing
 

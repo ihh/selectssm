@@ -58,7 +58,7 @@ def test_legacy_reverse_skip_mirrors_positions():
     """legacy_reverse_skip=True reproduces the old behaviour: skip term from position L-1-t."""
     x = _x(7, 1, 20)
     new = SelectiveSSM(hidden_features=N, reverse=True, legacy_reverse_skip=False)
-    old = SelectiveSSM(hidden_features=N, reverse=True)  # default: legacy
+    old = SelectiveSSM(hidden_features=N, reverse=True, legacy_reverse_skip=True)
     params = new.init(jax.random.PRNGKey(0), x)
     fwd_in = jnp.flip(x, axis=1)
     # Recover u*D in scan orientation from a causal twin with the same parameters.
@@ -98,8 +98,9 @@ def test_masked_gradients_match_unpadded():
 
 
 def test_mask_rejected_with_legacy_reverse_skip():
-    for model in (SelectiveSSM(hidden_features=N, reverse=True),
-                  BidirectionalMamba(hidden_features=N, expansion_factor=2.0)):
+    for model in (SelectiveSSM(hidden_features=N, reverse=True, legacy_reverse_skip=True),
+                  BidirectionalMamba(hidden_features=N, expansion_factor=2.0,
+                                     ssm_args={"legacy_reverse_skip": True})):
         x = _x(0, 2, 16)
         params = model.init(jax.random.PRNGKey(0), x)
         with pytest.raises(ValueError, match="legacy_reverse_skip=False"):

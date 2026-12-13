@@ -38,6 +38,10 @@ Config field names and semantics match exactly: `hidden_features`, `chunk_size`,
 `n_channel_groups`, `reverse`, `complement`, `use_complex_ssm`, `dt_rank`, `dt_proj`,
 `dt_min`, `dt_max`, `shift_conv_size`, `activation`, `expansion_factor`, …
 
+**0.2.0 changes the outputs of reverse-direction models** (`reverse=True`, `BidirectionalMamba`,
+RCPS) in both implementations; see [CHANGELOG.md](CHANGELOG.md). Set `legacy_reverse_skip`
+to reproduce models trained with 0.1.x.
+
 ## The complex-SSM RoPE trick (shared math)
 
 A complex diagonal SSM is realised by a real recurrence: a signed, data-dependent angle

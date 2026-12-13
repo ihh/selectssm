@@ -22,7 +22,8 @@
         "dt_rank": 2,
         "dt_proj": true,
         "shift_conv_size": 3,
-        "activation": "silu"
+        "activation": "silu",
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "A_log": [
@@ -81,7 +82,8 @@
         "dt_rank": 2,
         "dt_proj": true,
         "shift_conv_size": 3,
-        "activation": "silu"
+        "activation": "silu",
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "A_log": [
@@ -147,7 +149,8 @@
         "dt_rank": 2,
         "dt_proj": true,
         "shift_conv_size": 3,
-        "activation": "silu"
+        "activation": "silu",
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "A_log": [
@@ -206,7 +209,8 @@
         "dt_rank": 2,
         "dt_proj": true,
         "shift_conv_size": 3,
-        "activation": "silu"
+        "activation": "silu",
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "A_log": [
@@ -272,7 +276,8 @@
         "dt_rank": 2,
         "dt_proj": true,
         "shift_conv_size": 3,
-        "activation": "silu"
+        "activation": "silu",
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "A_log": [
@@ -338,7 +343,8 @@
         "dt_rank": 2,
         "dt_proj": true,
         "shift_conv_size": 3,
-        "activation": "relu"
+        "activation": "relu",
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "A_log": [
@@ -397,7 +403,8 @@
         "dt_rank": 2,
         "dt_proj": true,
         "shift_conv_size": 3,
-        "activation": "gelu"
+        "activation": "gelu",
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "A_log": [
@@ -456,7 +463,8 @@
         "dt_rank": 1,
         "dt_proj": false,
         "shift_conv_size": 3,
-        "activation": "silu"
+        "activation": "silu",
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "A_log": [
@@ -508,7 +516,8 @@
         "dt_rank": 2,
         "dt_proj": false,
         "shift_conv_size": 3,
-        "activation": "silu"
+        "activation": "silu",
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "A_log": [
@@ -560,7 +569,8 @@
         "dt_rank": 2,
         "dt_proj": true,
         "shift_conv_size": 3,
-        "activation": "silu"
+        "activation": "silu",
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "A_log": [
@@ -627,7 +637,8 @@
         "chunk_size": 4,
         "n_channel_groups": 1,
         "dt_proj": true,
-        "shift_conv_size": 3
+        "shift_conv_size": 3,
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "RMSNorm_0/scale": [
@@ -744,7 +755,8 @@
         "chunk_size": 4,
         "n_channel_groups": 1,
         "dt_proj": true,
-        "shift_conv_size": 3
+        "shift_conv_size": 3,
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "RMSNorm_0/scale": [
@@ -875,7 +887,8 @@
         "chunk_size": 4,
         "n_channel_groups": 1,
         "dt_proj": true,
-        "shift_conv_size": 3
+        "shift_conv_size": 3,
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "LayerNorm_0/bias": [
@@ -995,7 +1008,8 @@
         "chunk_size": 4,
         "n_channel_groups": 1,
         "dt_proj": true,
-        "shift_conv_size": 3
+        "shift_conv_size": 3,
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "in_proj/bias": [
@@ -1109,7 +1123,8 @@
         "chunk_size": 4,
         "n_channel_groups": 1,
         "dt_proj": true,
-        "shift_conv_size": 3
+        "shift_conv_size": 3,
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "in_proj/bias": [
@@ -1223,7 +1238,8 @@
         "chunk_size": 4,
         "n_channel_groups": 1,
         "dt_proj": true,
-        "shift_conv_size": 3
+        "shift_conv_size": 3,
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "GroupNorm_0/bias": [
@@ -1343,7 +1359,8 @@
         "chunk_size": 4,
         "n_channel_groups": 1,
         "dt_proj": true,
-        "shift_conv_size": 3
+        "shift_conv_size": 3,
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "BatchNorm_0/bias": [
@@ -1463,7 +1480,8 @@
         "chunk_size": 4,
         "n_channel_groups": 1,
         "dt_proj": true,
-        "shift_conv_size": 3
+        "shift_conv_size": 3,
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "RMSNorm_0/scale": [
@@ -1594,7 +1612,8 @@
         "chunk_size": 4,
         "n_channel_groups": 1,
         "dt_proj": true,
-        "shift_conv_size": 3
+        "shift_conv_size": 3,
+        "legacy_reverse_skip": false
       },
       "param_shapes": {
         "RMSNorm_0/scale": [
@@ -1712,6 +1731,7 @@
         "n_channel_groups": 1,
         "dt_proj": true,
         "shift_conv_size": 3,
+        "legacy_reverse_skip": false,
         "rcps": true
       },
       "param_shapes": {
@@ -1830,6 +1850,7 @@
         "n_channel_groups": 1,
         "dt_proj": true,
         "shift_conv_size": 3,
+        "legacy_reverse_skip": false,
         "rcps": true
       },
       "param_shapes": {
@@ -1932,6 +1953,251 @@
         ]
       },
       "file": "rcps_cplx.safetensors"
+    },
+    {
+      "name": "selective_rev_real_legacy",
+      "kind": "selective_ssm",
+      "seed": 600,
+      "input_shape": [
+        2,
+        16,
+        8
+      ],
+      "loss": "sum(y**2)",
+      "config": {
+        "hidden_features": 8,
+        "reverse": true,
+        "complement": false,
+        "use_complex_ssm": false,
+        "chunk_size": 4,
+        "n_channel_groups": 1,
+        "dt_rank": 2,
+        "dt_proj": true,
+        "shift_conv_size": 3,
+        "activation": "silu",
+        "legacy_reverse_skip": true
+      },
+      "param_shapes": {
+        "A_log": [
+          8,
+          8
+        ],
+        "BC/bias": [
+          16
+        ],
+        "BC/kernel": [
+          8,
+          16
+        ],
+        "D": [
+          8
+        ],
+        "dt/bias": [
+          2
+        ],
+        "dt/kernel": [
+          8,
+          2
+        ],
+        "dt_proj/bias": [
+          8
+        ],
+        "dt_proj/kernel": [
+          2,
+          8
+        ],
+        "shift_conv/kernel": [
+          3,
+          1,
+          8
+        ]
+      },
+      "file": "selective_rev_real_legacy.safetensors"
+    },
+    {
+      "name": "selective_rev_cplx_legacy",
+      "kind": "selective_ssm",
+      "seed": 601,
+      "input_shape": [
+        2,
+        16,
+        8
+      ],
+      "loss": "sum(y**2)",
+      "config": {
+        "hidden_features": 8,
+        "reverse": true,
+        "complement": false,
+        "use_complex_ssm": true,
+        "chunk_size": 4,
+        "n_channel_groups": 1,
+        "dt_rank": 2,
+        "dt_proj": true,
+        "shift_conv_size": 3,
+        "activation": "silu",
+        "legacy_reverse_skip": true
+      },
+      "param_shapes": {
+        "A_log": [
+          8,
+          4
+        ],
+        "BC/bias": [
+          16
+        ],
+        "BC/kernel": [
+          8,
+          16
+        ],
+        "D": [
+          8
+        ],
+        "dt/bias": [
+          2
+        ],
+        "dt/kernel": [
+          8,
+          2
+        ],
+        "dt_proj/bias": [
+          8
+        ],
+        "dt_proj/kernel": [
+          2,
+          8
+        ],
+        "shift_conv/kernel": [
+          3,
+          1,
+          8
+        ],
+        "theta/bias": [
+          4
+        ],
+        "theta/kernel": [
+          8,
+          4
+        ]
+      },
+      "file": "selective_rev_cplx_legacy.safetensors"
+    },
+    {
+      "name": "bidirectional_tied_legacy",
+      "kind": "bidirectional",
+      "seed": 610,
+      "input_shape": [
+        2,
+        16,
+        8
+      ],
+      "loss": "sum(y**2)",
+      "config": {
+        "hidden_features": 8,
+        "expansion_factor": 2.0,
+        "dt_rank": 2,
+        "complement": true,
+        "tie_in_proj": true,
+        "tie_gate": true,
+        "concatenate_fwd_rev": false,
+        "activation": "silu",
+        "norm_type": "rms",
+        "bn_momentum": 0.9,
+        "mlp_layer": false,
+        "dense_expansion": 2,
+        "mlp_dropout_rate": 0.1,
+        "use_complex_ssm": false,
+        "chunk_size": 4,
+        "n_channel_groups": 1,
+        "dt_proj": true,
+        "shift_conv_size": 3,
+        "legacy_reverse_skip": true
+      },
+      "param_shapes": {
+        "RMSNorm_0/scale": [
+          8
+        ],
+        "in_proj/bias": [
+          32
+        ],
+        "in_proj/kernel": [
+          8,
+          32
+        ],
+        "out_proj/bias": [
+          8
+        ],
+        "out_proj/kernel": [
+          16,
+          8
+        ],
+        "ssm_fwd/A_log": [
+          16,
+          8
+        ],
+        "ssm_fwd/BC/bias": [
+          16
+        ],
+        "ssm_fwd/BC/kernel": [
+          16,
+          16
+        ],
+        "ssm_fwd/D": [
+          16
+        ],
+        "ssm_fwd/dt/bias": [
+          2
+        ],
+        "ssm_fwd/dt/kernel": [
+          16,
+          2
+        ],
+        "ssm_fwd/dt_proj/bias": [
+          16
+        ],
+        "ssm_fwd/dt_proj/kernel": [
+          2,
+          16
+        ],
+        "ssm_fwd/shift_conv/kernel": [
+          3,
+          1,
+          16
+        ],
+        "ssm_rev/A_log": [
+          16,
+          8
+        ],
+        "ssm_rev/BC/bias": [
+          16
+        ],
+        "ssm_rev/BC/kernel": [
+          16,
+          16
+        ],
+        "ssm_rev/D": [
+          16
+        ],
+        "ssm_rev/dt/bias": [
+          2
+        ],
+        "ssm_rev/dt/kernel": [
+          16,
+          2
+        ],
+        "ssm_rev/dt_proj/bias": [
+          16
+        ],
+        "ssm_rev/dt_proj/kernel": [
+          2,
+          16
+        ],
+        "ssm_rev/shift_conv/kernel": [
+          3,
+          1,
+          16
+        ]
+      },
+      "file": "bidirectional_tied_legacy.safetensors"
     }
   ]
 }

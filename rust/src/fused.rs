@@ -83,10 +83,11 @@ struct HostSsm {
     d_skip: Vec<f32>,    // (D,)
     n: usize,
     reverse: bool,
+    legacy_reverse_skip: bool,
 }
 
 impl HostSsm {
-    fn from(w: &SsmWeights<Nd>, n: usize, reverse: bool) -> Self {
+    fn from(w: &SsmWeights<Nd>, n: usize, reverse: bool, legacy_reverse_skip: bool) -> Self {
         // a = -exp(clamp(a_log,-20,20)) ; a_log is (D,N).
         let a: Vec<f32> = vec_of(&w.a_log)
             .into_iter()
@@ -103,6 +104,7 @@ impl HostSsm {
             d_skip: vec_of(&w.d),
             n,
             reverse,
+            legacy_reverse_skip,
         }
     }
 }
@@ -122,8 +124,8 @@ fn silu(x: f32) -> f32 {
 /// Run one inner selective SSM over a `(B,L,D)` host buffer `x` (row-major, `x[(b*L+t)*D+d]`),
 /// producing `y` in the same layout.  REAL mode (no rotary).  Mirrors [`crate::selective_ssm::
 /// forward_ssm`] exactly for the scoped config: (reverse-flip) → causal_conv1d(k) → silu →
-/// bc/dt projections → softplus dt → sequential scan → (flip back) → `y + u·d` (with the
-/// flipped-order `u`, matching the JAX/generic code).
+/// bc/dt projections → softplus dt → sequential scan + `u·d` → (flip back).  With
+/// `legacy_reverse_skip` the skip term is not flipped back, matching selectssm < 0.2.0.
 fn run_ssm(ssm: &HostSsm, x: &[f32], bb: usize, l: usize, d: usize) -> Vec<f32> {
     let n = ssm.n;
     let k = ssm.k;
@@ -131,7 +133,7 @@ fn run_ssm(ssm: &HostSsm, x: &[f32], bb: usize, l: usize, d: usize) -> Vec<f32> 
     // Anti-causal mode: process the sequence back-to-front.  We map an internal step `t`
     // (0..L) to the source position `sp(t)`.  In forward mode sp(t)=t; in reverse mode the
     // sequence is flipped up front (sp(t)=L-1-t), the whole SSM runs on the flipped order, and
-    // the output (plus the D-skip's `u`) is flipped back at the end.  Emulating the flip by an
+    // output is flipped back at the end.  Emulating the flip by an
     // index map avoids materialising the flipped copy.
     let src = |t: usize| if ssm.reverse { l - 1 - t } else { t };
 
@@ -147,11 +149,9 @@ fn run_ssm(ssm: &HostSsm, x: &[f32], bb: usize, l: usize, d: usize) -> Vec<f32> 
     // last k raw input rows (in internal order).  Store them in a ring of k rows of width d.
     let mut ring = vec![0f32; k * d]; // ring[(t mod k)*d + di] = raw x at internal step t
 
-    // We also need `u` (post conv+silu) at every internal step to (a) feed the scan and (b) add
-    // the D-skip in flipped order.  The D-skip in reverse mode uses the flipped-order u and is
-    // NOT flipped back (matching the generic code), so we accumulate y in INTERNAL (flipped)
-    // order and only remap to source order via `src` when writing the scan's y — but the skip
-    // `u·d` is added in internal order too.  Net: write everything at index src(t).
+    // `u` (post conv+silu) at internal step t feeds both the scan and the D-skip.  Both terms
+    // for step t are written at source position src(t), except the legacy reverse skip, which
+    // is written at t (see below).
     let mut y = vec![0f32; bb * l * d];
 
     for bi in 0..bb {
@@ -191,14 +191,12 @@ fn run_ssm(ssm: &HostSsm, x: &[f32], bb: usize, l: usize, d: usize) -> Vec<f32> 
             }
 
             // Sequential scan step + D-skip.  b_proj = bc_out[0..n], c_proj = bc_out[n..2n].
-            // Ordering subtlety (matches the generic forward / JAX exactly): the SCAN runs in
-            // internal (post-flip) order and its output is flipped BACK, so the scan term for
-            // internal step t lands at source position sp=src(t).  But the D-skip `u·d` uses the
-            // flipped-order `u` and is NOT flipped back (JAX adds it after the flip-back), so the
-            // skip term for internal step t lands at output position t (NOT sp).  Forward mode:
-            // sp==t, so the two coincide.  Reverse mode: they differ (the deliberate asymmetry).
+            // The scan term for internal step t lands at source position sp=src(t), and so does
+            // the skip term.  The legacy reverse skip (selectssm < 0.2.0) was added after the
+            // flip-back with the flipped-order `u`, so it lands at output position t instead.
             let scan_off = (bi * l + sp) * d; // where the scan term is written
-            let skip_off = (bi * l + t) * d; // where the D-skip term is written
+            let skip_t = if ssm.legacy_reverse_skip { t } else { sp };
+            let skip_off = (bi * l + skip_t) * d; // where the D-skip term is written
             for di in 0..d {
                 let u_v = u_row[di];
                 let dt_v = dt_row[di];
@@ -287,8 +285,8 @@ pub fn bidirectional_forward_fused_ndarray(
     }
 
     // --- forward + reverse selective SSMs at width ed ---
-    let ssm_fwd = HostSsm::from(&w.ssm_fwd, n, false);
-    let ssm_rev = HostSsm::from(&w.ssm_rev, n, true);
+    let ssm_fwd = HostSsm::from(&w.ssm_fwd, n, false, false);
+    let ssm_rev = HostSsm::from(&w.ssm_rev, n, true, cfg.legacy_reverse_skip);
     let yf = run_ssm(&ssm_fwd, &xf, bb, l, ed);
     let yr = run_ssm(&ssm_rev, &xr, bb, l, ed);
 

@@ -169,16 +169,18 @@ pub fn forward_ssm<B: ScanBackend>(
             algo: cfg.scan_algo,
         };
         let y = B::chunked_scan(opts, u.clone(), a, b_proj, c_proj, dt, theta);
+        let skip = u * w.d.clone().reshape([1, 1, d]); // D-skip term, in scan orientation
 
-        // Flip the scan output back to the original order.
-        let y = if cfg.reverse {
-            if cfg.complement { y.flip([1, 2]) } else { y.flip([1]) }
+        if !cfg.reverse {
+            return y + skip;
+        }
+        let flip_back = |t: Tensor<B, 3>| if cfg.complement { t.flip([1, 2]) } else { t.flip([1]) };
+        if cfg.legacy_reverse_skip {
+            // selectssm < 0.2.0: only the scan output is flipped back, so position t gets the
+            // skip term of the mirrored position L-1-t.
+            flip_back(y) + skip
         } else {
-            y
-        };
-
-        // D-skip term.  NB: matching the JAX code, `u` is in flipped order in reverse mode
-        // (it is never flipped back), so the skip is added with the flipped-order `u`.
-        y + u * w.d.clone().reshape([1, 1, d])
+            flip_back(y + skip)
+        }
     }
 }
