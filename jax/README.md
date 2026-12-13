@@ -98,6 +98,50 @@ rc_bimamba = RCPSWrapper(
 )
 ```
 
+## Variable-length batches (`mask`)
+
+To batch sequences of different lengths, end-pad them and pass a `(B, L)` mask that is
+true at real positions:
+
+```python
+y = model.apply(params, x, mask=mask)   # SelectiveSSM or BidirectionalMamba
+```
+
+Padded positions become exact no-ops. The SSM input is zeroed there, and so are `dt` and
+`theta`, so the state neither decays, takes input nor rotates. Outputs at real positions
+then equal those of each unpadded sequence, in both scan directions. This is the same
+mechanism `ssm_chunked_scan` already uses for chunk-size padding. Not supported with
+`norm_type="batch"` or `"group"`, whose statistics would include the padding. In reverse
+mode, masking requires `legacy_reverse_skip=False` (see below).
+
+## Streaming (`state`)
+
+A causal `SelectiveSSM` can process a sequence in pieces, carrying its state between calls:
+
+```python
+from selectssm import selective_ssm_initial_state
+
+state = selective_ssm_initial_state(B, D, hidden_features=16, shift_conv_size=3, use_complex_ssm=False)
+for piece in pieces:                      # (B, L_i, D) each
+    y, state = ssm.apply(params, piece, state=state)
+```
+
+The state holds the shift conv's last inputs, the SSM state `h`, and, for the complex SSM,
+the cumulative rotation angle. Concatenated outputs equal one call on the whole sequence.
+A prefix mask can be combined with `state` when sequences in a batch deliver pieces of
+different lengths. `ssm_chunked_scan` exposes the same thing through `initial_state=` and
+`return_state=True`. Streaming is causal-only (`reverse=False`) and chunked-scan-only.
+
+## Reverse-mode skip term (`legacy_reverse_skip`)
+
+The original reverse mode adds the `D` skip term after flipping the output back, while `u`
+is still in flipped order. So the output at position `t` gets the skip term of the mirrored
+position `L-1-t`, and outputs depend on the total sequence length. `legacy_reverse_skip=False`
+adds the skip term in the scan orientation, which gives the intended anti-causal model. The
+default (`True`) keeps the original behaviour, so existing checkpoints and the
+cross-language fixtures are unchanged. New models should set `False`, for
+`BidirectionalMamba` via `ssm_args={"legacy_reverse_skip": False}`.
+
 ## Testing
 
 ```bash

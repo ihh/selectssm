@@ -66,7 +66,16 @@ def _apply_rotary (v, Phi):
 #   the cumulative angle Phi_t = sum_{s<=t} theta_s is formed as a prefix sum that
 #   is carried across chunks (so it composes with the chunked-scan machinery), and
 #   B and C are rotated by R(-Phi) before the real recurrence.
-def ssm_chunked_scan (x, Acoeff, Bcoeff, Ccoeff, dt, theta=None, chunk_size: int = None, n_channel_groups: int = 1):
+# initial_state: optional (h, angle) to resume a scan where an earlier call stopped
+#   (streaming).  h: (B, D, N) SSM state;  angle: (B, N/2) cumulative rotation angle
+#   Phi, or None when theta is None.  When omitted the scan starts from h=0, angle=0,
+#   exactly as before.
+# return_state: if True, return (y, (h, angle)) where (h, angle) is the state after the
+#   last position, suitable as the initial_state of a call on the continuation of the
+#   sequence.  Chunk-size padding has dt=0 and theta=0, so it leaves the state
+#   unchanged: the returned state is the state after the last real position.
+def ssm_chunked_scan (x, Acoeff, Bcoeff, Ccoeff, dt, theta=None, chunk_size: int = None, n_channel_groups: int = 1,
+                      initial_state=None, return_state: bool = False):
     B = x.shape[-3]
     L = x.shape[-2]
     D = x.shape[-1]
@@ -163,20 +172,74 @@ def ssm_chunked_scan (x, Acoeff, Bcoeff, Ccoeff, dt, theta=None, chunk_size: int
 
     # Perform the scan over chunks recurrently (with rematerialization as noted above), with each chunk being an associative scan
     theta_chunks = einops.rearrange (theta, 'b (c l) h -> c l b h', c=n_chunks) if theta is not None else None
-    angle_init = jnp.zeros ((B, N // 2)) if theta is not None else jnp.zeros ((B, 0))
-    (_A_final, _h_final, _angle_final), y_chunks = jax.lax.scan (
+    if initial_state is None:
+        h_init = jnp.zeros((K,1,B,D//K,N))
+        angle_init = jnp.zeros ((B, N // 2)) if theta is not None else jnp.zeros ((B, 0))
+    else:
+        h0, angle0 = initial_state
+        if h0.shape != (B, D, N):
+            raise ValueError(f"initial_state h must have shape (B, D, N)={(B, D, N)}; got {h0.shape}")
+        h_init = einops.rearrange (h0, 'b (k d) n -> k 1 b d n', k=K)
+        if theta is not None:
+            if angle0 is None or angle0.shape != (B, N // 2):
+                raise ValueError(f"initial_state angle must have shape (B, N/2)={(B, N // 2)} when theta is given")
+            angle_init = angle0
+        else:
+            angle_init = jnp.zeros ((B, 0))
+    (_A_final, h_final, angle_final), y_chunks = jax.lax.scan (
         scan_chunk_mapped,
-        (jnp.ones((K,1,B,D//K,N)), jnp.zeros((K,1,B,D//K,N)), angle_init),
+        (jnp.ones((K,1,B,D//K,N)), h_init, angle_init),
         (x_chunks, B_chunks, C_chunks, dt_chunks, theta_chunks))  # (K, n_chunks, B, D//K)
 
     y = einops.rearrange (y_chunks, 'c k l b d -> b (c l) (k d)')  # (B, Lp, D)
     if pad:
         y = y[:, :L, :]
+    if return_state:
+        h_out = einops.rearrange (h_final, 'k 1 b d n -> b (k d) n')  # (B, D, N)
+        return y, (h_out, angle_final if theta is not None else None)
     return y  # (B, L, D)
 
 
+def selective_ssm_initial_state(batch_size: int, features: int, hidden_features: int = 16,
+                                shift_conv_size: int = 3, use_complex_ssm: bool = False,
+                                dtype=jnp.float32):
+    """Zero streaming state for a causal `SelectiveSSM`: the state at the start of a sequence.
+
+    `features` is the width D of the SSM's input (for an SSM inside a block, the expanded width).
+    Returns a dict pytree:
+      'conv':  (B, shift_conv_size-1, D)  the last inputs seen, for the causal shift conv
+      'h':     (B, D, N)                  the SSM hidden state
+      'angle': (B, N/2) or None           the cumulative rotation angle (complex SSM only)
+    """
+    return {
+        'conv': jnp.zeros((batch_size, shift_conv_size - 1, features), dtype),
+        'h': jnp.zeros((batch_size, features, hidden_features), dtype),
+        'angle': jnp.zeros((batch_size, hidden_features // 2), dtype) if use_complex_ssm else None,
+    }
+
+
 class SelectiveSSM(nn.Module):
-    """ A variation on MAMBA: https://arxiv.org/pdf/2312.00752.pdf """
+    """ A variation on MAMBA: https://arxiv.org/pdf/2312.00752.pdf
+
+    Optional call arguments (both off by default; without them the computation is unchanged):
+
+    mask:  (B, L), true at real positions and false at padding.  Padded positions become
+        exact no-ops: the SSM input is zeroed there (so the shift conv sees zeros, as at a
+        sequence edge) and dt and theta are zeroed (so the state neither decays, takes
+        input, nor rotates).  Outputs at real positions then equal those of the unpadded
+        sequence, provided the padding comes after all real positions -- in either
+        direction, including reverse=True, which scans the padding first and so starts
+        the real data from the zero state, as in the unpadded case.  Reverse mode
+        requires legacy_reverse_skip=False.  Outputs at padded positions are set to zero.
+
+    state: streaming state (see `selective_ssm_initial_state`).  When given, the call
+        continues a sequence where an earlier call stopped, and returns (y, new_state).
+        Calling on consecutive pieces of a sequence and concatenating the outputs gives
+        the same result as one call on the whole sequence.  Causal mode only
+        (reverse=False), chunked scan only.  With a mask, the mask must be a prefix mask
+        (real positions first, then padding); each sequence's state is taken after its
+        last real position.
+    """
 
     reverse: bool = False
     complement: bool = False  # only checked if reverse is true
@@ -206,6 +269,16 @@ class SelectiveSSM(nn.Module):
 
     activation: str = "silu"
 
+    # Reverse mode only.  The original code adds the D skip term u*D *after* flipping the
+    # output back, while u is still in flipped order, so the output at position t gets the
+    # skip term of the mirrored position L-1-t.  That makes outputs depend on the total
+    # sequence length, breaking exact padding (`mask`), chunked-vs-whole inference and
+    # length generalization.  False adds the skip term in the scan orientation (the
+    # intended anti-causal model).  The default, True, keeps the original behaviour so
+    # that existing checkpoints and the cross-language fixtures are unchanged; new models
+    # should set False.
+    legacy_reverse_skip: bool = True
+
     diagnostics: dict = field(default_factory=dict)
 
     # If GPU memory is a bottleneck, enable recursive_scan.
@@ -221,12 +294,26 @@ class SelectiveSSM(nn.Module):
         self,
         x,  # (B, L, D)
         train: bool = False,
+        mask=None,   # (B, L) or None
+        state=None,  # streaming state dict or None
     ):
         B = x.shape[-3]
         L = x.shape[-2]
         D = x.shape[-1]  # if called by BidirectionalMamba, this is actually E*D
 
         N = self.hidden_features
+
+        if mask is not None and mask.shape != (B, L):
+            raise ValueError(f"mask must have shape (B, L)={(B, L)}; got {mask.shape}")
+        if mask is not None and self.reverse and self.legacy_reverse_skip:
+            raise ValueError("exact masking in reverse mode requires legacy_reverse_skip=False "
+                             "(the legacy skip term mixes in mirrored positions, so padding changes real outputs)")
+        if state is not None:
+            if self.reverse:
+                raise ValueError("streaming state is only supported for the causal direction (reverse=False)")
+            if self.recursive_scan or self.custom_vjp_scan:
+                raise ValueError("streaming state is only supported with the chunked scan")
+        mask_out = mask  # in the caller's orientation, for zeroing the outputs
 
         if self.dt_rank == 'auto':
             dt_rank = math.ceil(D / 16)
@@ -239,12 +326,34 @@ class SelectiveSSM(nn.Module):
 
         if self.reverse:
             x = jnp.flip (x, axis=(-2,-1) if self.complement else -2)
+            if mask is not None:
+                mask = jnp.flip (mask, axis=-1)
 
-        u = nn.Conv(features=D, feature_group_count=D,
-            kernel_size=(self.shift_conv_size,), strides=(1,),
-            padding=[(self.shift_conv_size - 1, 0)],  # causal: left-pad only
-            use_bias=False, name="shift_conv",
-            kernel_init=nn.initializers.lecun_normal())(x)  # (B, L, D)
+        if mask is not None:
+            m = mask.astype(x.dtype)[..., None]  # (B, L, 1)
+            x = x * m  # padded positions feed zeros to the shift conv
+
+        if state is None:
+            u = nn.Conv(features=D, feature_group_count=D,
+                kernel_size=(self.shift_conv_size,), strides=(1,),
+                padding=[(self.shift_conv_size - 1, 0)],  # causal: left-pad only
+                use_bias=False, name="shift_conv",
+                kernel_init=nn.initializers.lecun_normal())(x)  # (B, L, D)
+        else:
+            # Streaming: the left context is the previous piece's last inputs, not zeros.
+            k1 = self.shift_conv_size - 1
+            xc = jnp.concatenate ([state['conv'].astype(x.dtype), x], axis=-2)  # (B, k1+L, D)
+            u = nn.Conv(features=D, feature_group_count=D,
+                kernel_size=(self.shift_conv_size,), strides=(1,),
+                padding='VALID',
+                use_bias=False, name="shift_conv",
+                kernel_init=nn.initializers.lecun_normal())(xc)  # (B, L, D)
+            if mask is None:
+                new_conv = xc[:, L:, :]  # the last k1 inputs
+            else:
+                # Prefix mask: sequence b has n_b real positions; keep the k1 inputs ending at its last real one.
+                n_real = jnp.sum (mask.astype(jnp.int32), axis=-1)  # (B,)
+                new_conv = jax.vmap (lambda row, n: jax.lax.dynamic_slice_in_dim (row, n, k1, axis=0)) (xc, n_real)
 
         if self.diagnostics and 'ssm_coeffs' in self.diagnostics:
             self.sow("diagnostics", "conv_mean", jnp.mean(u))
@@ -290,6 +399,8 @@ class SelectiveSSM(nn.Module):
                     raise ValueError(f"dt_rank={dt_rank} must divide D={D}")
                 dt = jnp.repeat (dt, D // dt_rank, axis=-1)  # (B, L, D)
         dt = nn.activation.softplus (dt)  # (B, L, D) or (B, L, 1)
+        if mask is not None:
+            dt = dt * m  # padded steps: exp(A*0)=1 and B*0*u=0, so the state passes through unchanged
 
         if self.diagnostics and 'ssm_coeffs' in self.diagnostics:
             self.sow("diagnostics", "activated_conv_mean", jnp.mean(u))
@@ -312,6 +423,8 @@ class SelectiveSSM(nn.Module):
             theta = nn.Dense (features=N // 2, use_bias=True, name='theta',
                               kernel_init=nn.initializers.lecun_normal(),
                               bias_init=nn.initializers.zeros) (u)  # (B, L, N/2)
+            if mask is not None:
+                theta = theta * m  # padded steps do not advance the rotation angle
             if self.diagnostics and 'ssm_coeffs' in self.diagnostics:
                 self.sow("diagnostics", "theta_mean", jnp.mean(theta))
                 self.sow("diagnostics", "theta_sd", jnp.std(theta))
@@ -325,23 +438,34 @@ class SelectiveSSM(nn.Module):
             if self.use_complex_ssm:
                 raise ValueError("use_complex_ssm is only supported with the chunked scan; set recursive_scan=False")
             y = ssm_recursive_scan (u, Acoeff, Bcoeff, Ccoeff, dt, min_recursion_length=self.min_recursion_length, recursive_split=self.recursive_split)  # (B, L, D)
+        elif state is not None:
+            y, (h_new, angle_new) = ssm_chunked_scan (u, Acoeff, Bcoeff, Ccoeff, dt, theta=theta, chunk_size=self.chunk_size, n_channel_groups=self.n_channel_groups,
+                                                      initial_state=(state['h'], state['angle']), return_state=True)  # (B, L, D)
         else:
             y = ssm_chunked_scan (u, Acoeff, Bcoeff, Ccoeff, dt, theta=theta, chunk_size=self.chunk_size, n_channel_groups=self.n_channel_groups)  # (B, L, D)
 
+        skip = jnp.einsum ('bld,d->bld', u, Dcoeff)  # in scan orientation
         if self.reverse:
             y = jnp.flip (y, axis=(-2,-1) if self.complement else -2)
+            if not self.legacy_reverse_skip:
+                skip = jnp.flip (skip, axis=(-2,-1) if self.complement else -2)
 
         if self.diagnostics and 'ssm_residual' in self.diagnostics:
             self.sow("diagnostics", "ssm_residual_mean", jnp.mean(y))
             self.sow("diagnostics", "ssm_residual_sd", jnp.std(y))
 
         # Add in the skip connection term
-        y = y + jnp.einsum ('bld,d->bld', u, Dcoeff)
+        y = y + skip
 
         if self.diagnostics and 'ssm_output_norm' in self.diagnostics:
             self.sow("diagnostics", "ssm_output_mean", jnp.mean(y))
             self.sow("diagnostics", "ssm_output_sd", jnp.std(y))
 
+        if mask_out is not None:
+            y = y * mask_out.astype(y.dtype)[..., None]
+
+        if state is not None:
+            return y, {'conv': new_conv, 'h': h_new, 'angle': angle_new}
         return y
 
 class BidirectionalMamba(nn.Module):
@@ -383,9 +507,16 @@ class BidirectionalMamba(nn.Module):
     diagnostics: dict = field(default_factory=dict)
 
     @nn.compact
-    def __call__(self, x, train: bool = False):
+    def __call__(self, x, train: bool = False, mask=None):
+        """mask: optional (B, L), true at real positions.  Padding after the real positions
+        is then exact: outputs at real positions equal those of the unpadded sequence
+        (see `SelectiveSSM`).  Not supported with batch or group norm, whose statistics
+        would include the padding."""
 
         input_features = x.shape[-1]  # D
+
+        if mask is not None and self.norm_type in ("batch", "group"):
+            raise ValueError(f"mask is not supported with norm_type={self.norm_type!r}: its statistics would include padding")
 
         if self.dt_rank == 'auto':
             dt_rank = math.ceil(input_features / 16)
@@ -426,8 +557,8 @@ class BidirectionalMamba(nn.Module):
 
         # forward and backward SSM
         ssm = SelectiveSSM
-        xf = ssm(hidden_features=self.hidden_features, reverse=False, dt_rank=dt_rank, diagnostics=self.diagnostics, **self.ssm_args, name='ssm_fwd') (xf, train)
-        xr = ssm(hidden_features=self.hidden_features, reverse=True, complement=self.complement, dt_rank=dt_rank, diagnostics=self.diagnostics, **self.ssm_args, name='ssm_rev') (xr, train)
+        xf = ssm(hidden_features=self.hidden_features, reverse=False, dt_rank=dt_rank, diagnostics=self.diagnostics, **self.ssm_args, name='ssm_fwd') (xf, train, mask=mask)
+        xr = ssm(hidden_features=self.hidden_features, reverse=True, complement=self.complement, dt_rank=dt_rank, diagnostics=self.diagnostics, **self.ssm_args, name='ssm_rev') (xr, train, mask=mask)
 
         if 'gate' in self.diagnostics and train:
             self.sow ("diagnostics", "gate_fwd_mean", jnp.mean(zf))
