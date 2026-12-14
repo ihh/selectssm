@@ -94,6 +94,12 @@ pub struct SelectiveSsmConfig {
     pub shift_conv_size: usize,
     #[serde(default = "silu")]
     pub activation: String,
+    /// Reverse mode only: add the `D` skip term with the flipped-order `u` after the output is
+    /// flipped back, as selectssm < 0.2.0 did (the output at position t then gets the skip
+    /// term of position L-1-t).  Default `false`: the skip is added in scan orientation.  Set
+    /// `true` only to reproduce models trained with the old behaviour.
+    #[serde(default)]
+    pub legacy_reverse_skip: bool,
 }
 
 /// Configuration for [`crate::BidirectionalMamba`] (mirrors the JAX `BidirectionalMamba`).
@@ -142,6 +148,9 @@ pub struct BidirectionalMambaConfig {
     pub dt_proj: bool,
     #[serde(default = "three")]
     pub shift_conv_size: usize,
+    /// Passed to the reverse inner SSM; see [`SelectiveSsmConfig::legacy_reverse_skip`].
+    #[serde(default)]
+    pub legacy_reverse_skip: bool,
 }
 
 impl BidirectionalMambaConfig {
@@ -160,6 +169,7 @@ impl BidirectionalMambaConfig {
             dt_proj: self.dt_proj,
             shift_conv_size: self.shift_conv_size,
             activation: self.activation.clone(),
+            legacy_reverse_skip: self.legacy_reverse_skip,
         }
     }
 }

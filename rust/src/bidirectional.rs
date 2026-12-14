@@ -232,6 +232,7 @@ mod fused_parity_tests {
             scan_algo: crate::config::ScanAlgo::Hillis,
             dt_proj: true,
             shift_conv_size: 3,
+            legacy_reverse_skip: false,
         }
     }
 
@@ -276,6 +277,24 @@ mod fused_parity_tests {
                 "fused vs generic rel err {err:.2e} at nodes={nodes} cols={cols} d={d}"
             );
         }
+    }
+
+    /// The fused path must also match the generic forward with `legacy_reverse_skip`, and the
+    /// two skip placements must actually differ.
+    #[test]
+    fn fused_matches_generic_legacy_reverse_skip() {
+        let dev = NdArrayDevice::Cpu;
+        let mut cfg = move_type_cfg();
+        cfg.legacy_reverse_skip = true;
+        let block = BidirectionalMamba::<B>::init(32, cfg, &mut Rng::new(77), &dev);
+        let fixed = BidirectionalMamba::<B>::init(32, move_type_cfg(), &mut Rng::new(77), &dev);
+        let x = rand_input(4, 37, 32, 5, &dev);
+        let generic = block.forward(x.clone()).into_data().to_vec::<f32>().unwrap();
+        let fused = block.forward_fused(x.clone()).into_data().to_vec::<f32>().unwrap();
+        let err = max_rel_err(&generic, &fused);
+        assert!(err < 1e-4, "legacy fused vs generic rel err {err:.2e}");
+        let new = fixed.forward(x).into_data().to_vec::<f32>().unwrap();
+        assert!(max_rel_err(&generic, &new) > 1e-3, "legacy and fixed skip terms should differ");
     }
 
     /// A config OUTSIDE the fast envelope must fall back to the generic forward and be bit-exact.

@@ -108,7 +108,7 @@ def make_case(name, kind, model, x, seed, config):
 def selective_config(**over):
     cfg = dict(hidden_features=8, reverse=False, complement=False, use_complex_ssm=False,
                chunk_size=4, n_channel_groups=1, dt_rank=2, dt_proj=True,
-               shift_conv_size=3, activation="silu")
+               shift_conv_size=3, activation="silu", legacy_reverse_skip=False)
     cfg.update(over)
     return cfg
 
@@ -119,7 +119,8 @@ def bidir_config(**over):
                tie_in_proj=False, tie_gate=False, concatenate_fwd_rev=True,
                activation="silu", norm_type="rms", bn_momentum=0.9, mlp_layer=False,
                dense_expansion=2, mlp_dropout_rate=0.1, use_complex_ssm=False,
-               chunk_size=4, n_channel_groups=1, dt_proj=True, shift_conv_size=3)
+               chunk_size=4, n_channel_groups=1, dt_proj=True, shift_conv_size=3,
+               legacy_reverse_skip=False)
     cfg.update(over)
     return cfg
 
@@ -237,6 +238,27 @@ def build_cases():
                                                         "chunk_size": 4}})
         x = jax.random.normal(jax.random.PRNGKey(seed), (B, 16, 16))  # 2D channels
         cases.append((name, "rcps", model, x, seed, cfg))
+
+    # ---- legacy_reverse_skip=True (the pre-0.2.0 reverse-mode skip term) ----
+    # Keeps the compatibility path tested on both sides.  Seeds pinned.
+    for complex_on, seed in ((False, 600), (True, 601)):
+        name = f"selective_rev_{'cplx' if complex_on else 'real'}_legacy"
+        cfg = selective_config(reverse=True, use_complex_ssm=complex_on, legacy_reverse_skip=True)
+        model = SelectiveSSM(hidden_features=cfg["hidden_features"], reverse=True,
+                             use_complex_ssm=complex_on, chunk_size=cfg["chunk_size"],
+                             dt_rank=cfg["dt_rank"], legacy_reverse_skip=True)
+        x = jax.random.normal(jax.random.PRNGKey(seed), (B, 16, 8))
+        cases.append((name, "selective_ssm", model, x, seed, cfg))
+
+    # complement=True also flips channels, so this covers the channel-flipped legacy skip.
+    cfg = bidir_config(tie_in_proj=True, tie_gate=True, concatenate_fwd_rev=False, complement=True,
+                       legacy_reverse_skip=True)
+    model = BidirectionalMamba(hidden_features=8, expansion_factor=2.0, dt_rank=2,
+                               tie_in_proj=True, tie_gate=True, concatenate_fwd_rev=False,
+                               complement=True,
+                               ssm_args={"chunk_size": 4, "legacy_reverse_skip": True})
+    x = jax.random.normal(jax.random.PRNGKey(610), (B, 16, 8))
+    cases.append(("bidirectional_tied_legacy", "bidirectional", model, x, 610, cfg))
 
     return cases
 

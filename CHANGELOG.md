@@ -1,0 +1,32 @@
+# Changelog
+
+The JAX package and the Rust crate share version numbers.
+
+## 0.2.0
+
+**Breaking: reverse-direction outputs change.** Every model with a reverse direction computes
+something different: `SelectiveSSM(reverse=True)` / `SelectiveSsm` with `reverse: true`,
+`BidirectionalMamba`, and the RCPS wrappers. Causal models are unaffected.
+
+- **Reverse-mode skip term fixed.** Up to 0.1.x, reverse mode added the `D` skip term after
+  flipping the scan output back, while `u` was still in flipped order. So the output at
+  position `t` got the skip term of the mirrored position `L-1-t`, and outputs depended on the
+  total sequence length. The skip term is now added in scan orientation, before the
+  flip-back. Parameter shapes are unchanged, so old checkpoints still load. To reproduce a
+  model trained with 0.1.x, set `legacy_reverse_skip=True`: in JAX on `SelectiveSSM`, or on
+  `BidirectionalMamba` via `ssm_args={"legacy_reverse_skip": True}`; in Rust on
+  `SelectiveSsmConfig` or `BidirectionalMambaConfig` (serde default `false`).
+- **Fixtures regenerated.** The 13 fixtures with a reverse direction now use the fixed skip
+  term, and the manifest records `legacy_reverse_skip` for every case. Three new cases
+  (`selective_rev_real_legacy`, `selective_rev_cplx_legacy`, `bidirectional_tied_legacy`) keep
+  the legacy path under cross-language parity. The forward-only fixtures are unchanged.
+- **JAX: padding mask.** `SelectiveSSM` and `BidirectionalMamba` take `mask=(B, L)`. With
+  end padding, outputs at real positions equal those of the unpadded sequences, in both
+  directions. Not supported with `norm_type="batch"`/`"group"`, or with
+  `legacy_reverse_skip=True` in reverse mode.
+- **JAX: streaming state.** A causal `SelectiveSSM` takes `state=` and returns
+  `(y, new_state)`, so a sequence can be processed in pieces
+  (`selective_ssm_initial_state`). `ssm_chunked_scan` exposes the same thing through
+  `initial_state=` / `return_state=True`. Not yet ported to Rust.
+- **Rust:** the generic forward and the fused NdArray inference path both implement the fixed
+  skip term, with `legacy_reverse_skip` as an opt-out.

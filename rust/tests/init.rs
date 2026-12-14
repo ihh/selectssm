@@ -34,6 +34,7 @@ fn small_cfg() -> BidirectionalMambaConfig {
         scan_algo: ScanAlgo::Hillis,
         dt_proj: true,
         shift_conv_size: 3,
+        legacy_reverse_skip: false,
     }
 }
 

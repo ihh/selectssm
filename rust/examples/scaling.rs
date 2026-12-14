@@ -91,6 +91,7 @@ fn cfg_for(
         dt_proj: true,
         shift_conv_size: 3,
         activation: "silu".to_string(),
+        legacy_reverse_skip: false,
     }
 }
 
