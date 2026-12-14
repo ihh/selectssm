@@ -13,8 +13,7 @@ fn two() -> usize { 2 }
 fn tenth() -> f64 { 0.1 }
 fn point_nine() -> f64 { 0.9 }
 
-/// The JAX default for `chunk_size` when it is `None`:
-/// `largest_factor_up_to(floor(sqrt(K*L)), L)` (see `selectssm.py:largest_factor_up_to`).
+/// The largest factor of `n` that is at most `b` (see `selectssm.py:largest_factor_up_to`).
 pub fn largest_factor_up_to(b: usize, n: usize) -> usize {
     if n < 2 {
         return n;
@@ -26,15 +25,21 @@ pub fn largest_factor_up_to(b: usize, n: usize) -> usize {
     k
 }
 
+/// The JAX default for `chunk_size` when it is `None` (`selectssm.py:default_chunk_size`): the
+/// largest factor of `l` up to `sqrt(k*l)`, or `sqrt(k*l)` itself, with padding, if `l` has no
+/// factor within a factor of two of that (e.g. `l` is prime).
+pub fn default_chunk_size(l: usize, k: usize) -> usize {
+    let root = (((k * l) as f64).sqrt() as usize).min(l).max(1);
+    let factor = largest_factor_up_to(root, l);
+    if 2 * factor >= root { factor } else { root }
+}
+
 /// Resolve the chunk size for a sequence of length `l` with `k` channel groups: the config
-/// value when present, else the JAX default `largest_factor_up_to(floor(sqrt(k*l)), l)`.
+/// value when present, else [`default_chunk_size`].
 pub fn resolve_chunk_size(chunk_size: Option<usize>, l: usize, k: usize) -> usize {
     match chunk_size {
         Some(cs) => cs,
-        None => {
-            let b = ((k * l) as f64).sqrt() as usize;
-            largest_factor_up_to(b.max(1), l)
-        }
+        None => default_chunk_size(l, k),
     }
 }
 // Hillis–Steele is the default within-chunk scan: ~3–4× faster than the matrix form at equal
@@ -73,7 +78,7 @@ pub struct SelectiveSsmConfig {
     #[serde(default)]
     pub use_complex_ssm: bool,
     /// Within-chunk block size.  `None` (JAX default) resolves to
-    /// `largest_factor_up_to(floor(sqrt(K*L)), L)` at forward time.
+    /// [`default_chunk_size`] at forward time.
     #[serde(default)]
     pub chunk_size: Option<usize>,
     #[serde(default = "one")]
@@ -171,5 +176,19 @@ impl BidirectionalMambaConfig {
             activation: self.activation.clone(),
             legacy_reverse_skip: self.legacy_reverse_skip,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Same cases as jax/tests/test_fused_scan.py:test_default_chunk_size.
+    #[test]
+    fn default_chunk_size_matches_jax() {
+        for (l, want) in [(1, 1), (2, 1), (12, 3), (64, 8), (1024, 32), (1664, 32), (2048, 32), (1667, 40), (37, 6)] {
+            assert_eq!(default_chunk_size(l, 1), want, "l = {l}");
+        }
+        assert_eq!(default_chunk_size(64, 4), 16);
     }
 }

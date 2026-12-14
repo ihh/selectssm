@@ -54,15 +54,29 @@ Properties:
 | Chunked associative scan | default | `jax.lax.associative_scan` within chunks, `jax.lax.scan` across chunks, with `@jax.remat` |
 | Recursive scan | `recursive_scan=True` | Recursively splits sequence for lower peak memory |
 | Custom VJP scan | `custom_vjp_scan=True` | Recursive scan with hand-written backward pass for minimal memory |
-| Fused scan | `fused_scan=True` | Sequential scan, unrolled so XLA fuses the steps, with a hand-written backward pass. Fastest on GPU at larger shapes |
+| Fused scan | `fused_scan=True` | Sequential scan, unrolled so XLA fuses the steps, with `jax.checkpoint` on each unrolled segment. Fastest on GPU at larger shapes |
 
 **Use `fused_scan=True` for training on a GPU at realistic shapes.** On an RTX A6000, forward+backward
-of the bare scan at B=32, L=1667, D=472, N=16 takes ~35 ms, against ~200 ms for the chunked scan.
+of the bare scan at B=32, L=1667, D=472, N=16 takes ~40 ms, against ~240 ms for the chunked scan.
 It computes the same function, so checkpoints are interchangeable.
 
-Beware the chunked scan's default `chunk_size`: the largest factor of L up to sqrt(L). When L is
-prime that is 1, a sequential scan that stores every state. Set `chunk_size` explicitly (any value
-works; the sequence is padded) or use the fused scan.
+Forward + backward of every strategy at that shape but L=1664 = 2^7 x 13, a length the recursive
+scans can split (working memory from XLA):
+
+| Scan | ms | GiB |
+|---|---|---|
+| Fused (16 steps per iteration) | 40 | 0.4 |
+| The same without `jax.checkpoint` | 95 | 3.6 |
+| One step per iteration, plain autodiff | 116 | 5.0 |
+| Chunked (chunk size 8 to 64) | 202-244 | 0.3-0.5 |
+| Custom VJP | 278 | 0.6 |
+| Recursive | 474 | 0.7 |
+
+A hand-written VJP for the fused scan was no faster than `jax.checkpoint` here. Inside whole
+models it was faster by 1-3% (bidirectional) to 8% (causal), too little to justify the extra code.
+
+The chunked scan's default `chunk_size` is the largest factor of L up to sqrt(L), or sqrt(L) with
+padding if L has no factor near that.
 
 **Among the other three, the default chunked scan is the most efficient** — on an RTX A6000 it is ~10× faster on the forward and ~25–30× faster on
 forward+backward than `recursive_scan` / `custom_vjp_scan`, at equal (low, `@jax.remat`-bounded)

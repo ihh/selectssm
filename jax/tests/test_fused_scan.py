@@ -71,3 +71,25 @@ def test_rejects_conflicting_scans():
     m = SelectiveSSM(fused_scan=True, custom_vjp_scan=True)
     with pytest.raises(ValueError):
         m.init(jax.random.PRNGKey(0), jnp.zeros((1, 8, 4)))
+
+
+def test_forward_mode_and_second_order():
+    """Plain JAX code with no custom VJP, so it composes with jvp and higher-order grad."""
+    a = inputs(False)
+    f = lambda x: jnp.sum(jnp.sin(ssm_fused_scan(**{**a, "x": x}, unroll=8)))
+    v = jax.random.normal(jax.random.PRNGKey(7), a["x"].shape)
+    _, jvp = jax.jvp(f, (a["x"],), (v,))
+    np.testing.assert_allclose(jvp, jnp.vdot(jax.grad(f)(a["x"]), v), rtol=1e-4)
+    g = lambda fn: jax.grad(lambda x: jnp.vdot(jax.grad(fn)(x), v))(a["x"])
+    close(g(f), g(lambda x: jnp.sum(jnp.sin(ssm_chunked_scan(**{**a, "x": x}, chunk_size=8)))))
+
+
+def test_default_chunk_size():
+    from selectssm.selectssm import default_chunk_size
+    # a good factor is used as before, so nothing is padded
+    assert [default_chunk_size(n) for n in (1, 2, 12, 64, 1024, 1664, 2048)] == [1, 1, 3, 8, 32, 32, 32]
+    assert default_chunk_size(1667) == 40 and default_chunk_size(37) == 6    # primes: sqrt, padded
+    assert default_chunk_size(64, 4) == 16
+    assert all(default_chunk_size(n) > 1 for n in range(9, 500))
+    a = inputs(True)     # L = 37
+    close(ssm_chunked_scan(**a), ssm_chunked_scan(**a, chunk_size=37))

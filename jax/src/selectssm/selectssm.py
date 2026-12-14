@@ -30,6 +30,15 @@ def largest_factor_up_to(b,n):
         k -= 1
     return k
 
+# Default chunk size: about sqrt(K*L), the size that balances the scan over chunks against the
+# scan within them.  Prefer the largest factor of L up to that, which needs no padding; but if L
+# has none within a factor of two (e.g. L is prime, whose only such factor is 1, a sequential
+# scan that stores every state), use sqrt(K*L) itself and let the scan pad.
+def default_chunk_size(L, K=1):
+    root = max(1, min(L, math.isqrt(K*L)))
+    factor = largest_factor_up_to(root, L)
+    return factor if 2*factor >= root else root
+
 # Apply a data-dependent rotary embedding to a state-space projection.
 #
 # This is the "RoPE trick" of Mamba-3 (arXiv:2603.15569, Prop. 3): a complex
@@ -90,15 +99,14 @@ def ssm_chunked_scan (x, Acoeff, Bcoeff, Ccoeff, dt, theta=None, chunk_size: int
         raise ValueError(f"n_channel_groups={n_channel_groups} must divide D={D}")
 
     if chunk_size is None:
-        chunk_size = largest_factor_up_to(int(math.sqrt(K*L)),L)
+        chunk_size = default_chunk_size(L, K)
 
     # If the chunk size does not divide L, pad the sequence up to the next multiple
     # with zeros and discard the padded outputs.  Padding at the end is safe because
     # the scan is causal: padded steps have dt=0 (hence dA=exp(0)=1, dB=0, theta=0),
     # so they neither decay the state nor inject input nor advance the rotation angle,
-    # and they come strictly after every real position.  When chunk_size divides L
-    # (the default, and every previously-supported case) no padding is applied and
-    # the computation is bitwise-identical to before.
+    # and they come strictly after every real position.  When chunk_size divides L no
+    # padding is applied.
     pad = (-L) % chunk_size
     if pad:
         x = jnp.pad (x, ((0, 0), (0, pad), (0, 0)))
@@ -289,7 +297,7 @@ class SelectiveSSM(nn.Module):
 
     custom_vjp_scan: bool = False
 
-    # Use ssm_fused_scan (sequential, unrolled, hand-written VJP) instead of the chunked scan:
+    # Use ssm_fused_scan (sequential, unrolled, rematerialized) instead of the chunked scan:
     # the same function, several times faster on GPU.  chunk_size, if set, is its unroll factor;
     # n_channel_groups is ignored.  Supports use_complex_ssm, mask and streaming state.
     fused_scan: bool = False

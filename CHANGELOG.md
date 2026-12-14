@@ -5,11 +5,15 @@ The JAX package and the Rust crate share version numbers.
 ## Unreleased
 
 - **JAX: fused scan.** `SelectiveSSM(fused_scan=True)` (or `ssm_args={"fused_scan": True}` on
-  `BidirectionalMamba`) runs the recurrence sequentially with a hand-written VJP, unrolled so
-  that XLA fuses the steps. Same function and parameters as the default chunked scan, to
+  `BidirectionalMamba`) runs the recurrence sequentially, unrolled so that XLA fuses the steps
+  and rematerialized with `jax.checkpoint`. Same function and parameters as the default chunked scan, to
   float32 rounding, and several times faster to train with on GPU. Supports `mask`, streaming
   state and `use_complex_ssm`. Off by default; also exported as `ssm_fused_scan`. Not ported
   to Rust.
+- **Default `chunk_size` no longer collapses when L has no good factor** (JAX and Rust). It was
+  the largest factor of L up to sqrt(L), which is 1 for a prime L: a sequential scan that stores
+  every state. It is now sqrt(L), with padding, unless L has a factor within a factor of two of
+  that. Speed and memory only; outputs agree to float32 rounding.
 
 ## 0.2.0
 
