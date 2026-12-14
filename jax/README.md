@@ -54,11 +54,19 @@ Properties:
 | Chunked associative scan | default | `jax.lax.associative_scan` within chunks, `jax.lax.scan` across chunks, with `@jax.remat` |
 | Recursive scan | `recursive_scan=True` | Recursively splits sequence for lower peak memory |
 | Custom VJP scan | `custom_vjp_scan=True` | Recursive scan with hand-written backward pass for minimal memory |
+| Fused scan | `fused_scan=True` | Sequential scan, unrolled so XLA fuses the steps, with a hand-written backward pass. Fastest on GPU at larger shapes |
 
-**The chunked scan is the default, and benchmarking confirms it is also the most efficient of
-the three** — on an RTX A6000 it is ~10× faster on the forward and ~25–30× faster on
+**Use `fused_scan=True` for training on a GPU at realistic shapes.** On an RTX A6000, forward+backward
+of the bare scan at B=32, L=1667, D=472, N=16 takes ~35 ms, against ~200 ms for the chunked scan.
+It computes the same function, so checkpoints are interchangeable.
+
+Beware the chunked scan's default `chunk_size`: the largest factor of L up to sqrt(L). When L is
+prime that is 1, a sequential scan that stores every state. Set `chunk_size` explicitly (any value
+works; the sequence is padded) or use the fused scan.
+
+**Among the other three, the default chunked scan is the most efficient** — on an RTX A6000 it is ~10× faster on the forward and ~25–30× faster on
 forward+backward than `recursive_scan` / `custom_vjp_scan`, at equal (low, `@jax.remat`-bounded)
-memory, and is the only strategy that supports the complex-SSM RoPE trick. The other two remain
+memory, and unlike them it supports the complex-SSM RoPE trick. The other two remain
 available for experimentation. Reproduce with `python3 ../scripts/benchmark_scaling.py` (writes
 `../fixtures/benchmark_scaling.csv`); see the top-level
 [Performance & scaling](../README.md#performance--scaling) section for the full table.

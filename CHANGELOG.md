@@ -2,6 +2,15 @@
 
 The JAX package and the Rust crate share version numbers.
 
+## Unreleased
+
+- **JAX: fused scan.** `SelectiveSSM(fused_scan=True)` (or `ssm_args={"fused_scan": True}` on
+  `BidirectionalMamba`) runs the recurrence sequentially with a hand-written VJP, unrolled so
+  that XLA fuses the steps. Same function and parameters as the default chunked scan, to
+  float32 rounding, and several times faster to train with on GPU. Supports `mask`, streaming
+  state and `use_complex_ssm`. Off by default; also exported as `ssm_fused_scan`. Not ported
+  to Rust.
+
 ## 0.2.0
 
 **Breaking: reverse-direction outputs change.** Every model with a reverse direction computes

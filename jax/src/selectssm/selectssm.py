@@ -12,6 +12,7 @@ import jax
 import jax.numpy as jnp
 
 from .ssmrecscan import ssm_recursive_scan, ssm_scan
+from .fusedscan import ssm_fused_scan
 
 def inverse_softplus(x):
     return x + jnp.log(1 - jnp.exp(-x))
@@ -288,6 +289,11 @@ class SelectiveSSM(nn.Module):
 
     custom_vjp_scan: bool = False
 
+    # Use ssm_fused_scan (sequential, unrolled, hand-written VJP) instead of the chunked scan:
+    # the same function, several times faster on GPU.  chunk_size, if set, is its unroll factor;
+    # n_channel_groups is ignored.  Supports use_complex_ssm, mask and streaming state.
+    fused_scan: bool = False
+
     @nn.compact
     def __call__(
         self,
@@ -311,7 +317,7 @@ class SelectiveSSM(nn.Module):
             if self.reverse:
                 raise ValueError("streaming state is only supported for the causal direction (reverse=False)")
             if self.recursive_scan or self.custom_vjp_scan:
-                raise ValueError("streaming state is only supported with the chunked scan")
+                raise ValueError("streaming state is only supported with the chunked and fused scans")
         mask_out = mask  # in the caller's orientation, for zeroing the outputs
 
         if self.dt_rank == 'auto':
@@ -429,7 +435,12 @@ class SelectiveSSM(nn.Module):
                 self.sow("diagnostics", "theta_sd", jnp.std(theta))
 
         # Perform SSM scan
-        if self.custom_vjp_scan:
+        if self.fused_scan:
+            if self.recursive_scan or self.custom_vjp_scan:
+                raise ValueError("choose one of fused_scan, recursive_scan and custom_vjp_scan")
+            y, (h_new, angle_new) = ssm_fused_scan (u, Acoeff, Bcoeff, Ccoeff, dt, theta=theta, unroll=self.chunk_size,
+                                                    initial_state=None if state is None else (state['h'], state['angle']), return_state=True)  # (B, L, D)
+        elif self.custom_vjp_scan:
             if self.use_complex_ssm:
                 raise ValueError("use_complex_ssm is only supported with the chunked scan; set custom_vjp_scan=False")
             y = ssm_scan (u, Acoeff, Bcoeff, Ccoeff, dt, min_recursion_length=self.min_recursion_length, recursive_split=self.recursive_split)  # (B, L, D)
