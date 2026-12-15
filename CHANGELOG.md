@@ -4,6 +4,12 @@ The JAX package and the Rust crate share version numbers.
 
 ## Unreleased
 
+- **JAX: Mamba-2.** `Mamba2`, the Mamba-2 mixer with the reference PyTorch layer's
+  parameters, computed by a chunked SSD scan (`ssd_chunked_scan`), with `reverse`, `mask`,
+  streaming `state` (`mamba2_initial_state`), the RoPE trick (`use_complex_ssm`) and a bfloat16
+  compute `dtype`. Matches mamba_ssm 2.2.4's layer to float32 rounding (test fixture
+  included). About 2.5x faster to train than `BidirectionalMamba` with the fused scan at
+  equal parameters. Not ported to Rust.
 - **JAX: fused scan.** `SelectiveSSM(fused_scan=True)` (or `ssm_args={"fused_scan": True}` on
   `BidirectionalMamba`) runs the recurrence sequentially, unrolled so that XLA fuses the steps
   and rematerialized with `jax.checkpoint`. Same function and parameters as the default chunked scan, to

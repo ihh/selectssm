@@ -14,6 +14,10 @@ and [Mamba-3: Improved Sequence Modeling using State Space Principles](https://a
 - **`BidirectionalMamba`** — Non-causal wrapper combining a forward and a reverse
   `SelectiveSSM` with gated output projection. Every output position depends on the full
   input, so do not plug this into an autoregressive head.
+- **`Mamba2`** — The Mamba-2 mixer (one scalar decay per head, computed by the chunked
+  "state-space duality" scan `ssd_chunked_scan`), with the reference PyTorch layer's
+  parameters. Supports `reverse`, `mask`, streaming `state` and `use_complex_ssm`, and a
+  bfloat16 compute `dtype`. See [Mamba-2](#mamba-2-mamba2).
 - **`RCPSWrapper`, `RCPSNorm`, `RCPSEmbedding`, `RCPSLMHead`** — Reverse-complement
   parameter-sharing layers (after Schiff et al., Caduceus, ICML 2024). `RCPSWrapper` makes
   any `(B,L,D) → (B,L,D)` module exactly RC-equivariant.
@@ -84,6 +88,46 @@ memory, and unlike them it supports the complex-SSM RoPE trick. The other two re
 available for experimentation. Reproduce with `python3 ../scripts/benchmark_scaling.py` (writes
 `../fixtures/benchmark_scaling.csv`); see the top-level
 [Performance & scaling](../README.md#performance--scaling) section for the full table.
+
+## Mamba-2 (`Mamba2`)
+
+[Mamba-2](https://arxiv.org/abs/2405.21060) shares one decay rate per head across the head's
+channels and state dimensions, and shares B and C across heads. The scan then becomes a
+decay-masked product inside fixed-size chunks (matrix multiplications), plus a short
+recurrence between chunk-end states (`ssd_chunked_scan`, here also done as one small matrix
+product). On GPU it trains several times faster than `SelectiveSSM`, at a larger state
+(`d_state=128` by default rather than 16).
+
+```python
+from selectssm import Mamba2, mamba2_initial_state
+y = x + Mamba2(d_model=384, headdim=64, reverse=False)(nn.RMSNorm()(x), mask=mask)
+```
+
+`Mamba2` is the mixer only, like the reference's `mamba_ssm.modules.mamba2.Mamba2` (with
+`ngroups=1`): add the pre-norm and residual around it. Its parameters are the reference's,
+under the names `in_proj`, `conv1d_kernel`, `conv1d_bias`, `dt_bias`, `A_log`, `D`, `norm`
+and `out_proj` (projection matrices transposed). `tests/test_mamba2.py` loads a reference
+layer's weights (`tests/data/mamba2_ref.npz`, written by `tests/make_mamba2_reference.py`)
+and matches its outputs to 1e-4 and its gradients to 2e-3 (float32 on CPU against the
+reference's Triton kernels on GPU). Options as in `SelectiveSSM`:
+
+- `reverse=True` runs anti-causally. A bidirectional stack alternates directions between
+  layers (as Dorado's LSTM basecallers do), which costs no more than a causal one.
+- `mask` makes end padding exact in either direction.
+- `state` (from `mamba2_initial_state`) streams a causal layer piece by piece.
+- `use_complex_ssm=True` adds the RoPE trick: `in_proj` also produces `d_state/2` angles per
+  step and B and C are rotated by their running sum. With one decay per head the decay
+  commutes with the rotation, so this is exact.
+- `dtype=jnp.bfloat16` computes in bfloat16, with float32 parameters, decays, scan state
+  and norm statistics.
+
+Forward + backward of 9 layers in alternating directions (d_model 384, d_inner 704,
+headdim 64, d_state 128) at B=32, L=1664 on an RTX A6000, per sequence: 9.9 ms in float32,
+6.0 ms in bfloat16. At d_inner 768, headdim 48 the reference CUDA/Triton layer takes 8.6 ms
+(float32) and 5.8 ms (bfloat16 autocast), against 11.8 and 7.0 ms here. XLA needs more working
+memory than the reference (about 2.7 GiB a layer in float32); wrapping each block in
+`nn.remat` cut it fivefold at 9 layers (24.5 to 4.6 GiB) for ~20% more time. `chunk_size` (default 128) is a
+speed setting. Not ported to Rust.
 
 ## Installation
 
