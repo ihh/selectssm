@@ -135,6 +135,7 @@ class Mamba2(nn.Module):
     reverse: bool = False
     use_complex_ssm: bool = False
     dtype: Optional[jnp.dtype] = None
+    out_proj_init_scale: float = 1.0  # multiplies out_proj's init (e.g. DeepNorm's beta); 1 = reference
 
     @nn.compact
     def __call__(self, u, mask=None, state=None):
@@ -223,7 +224,8 @@ class Mamba2(nn.Module):
         g = (y * jax.nn.silu(z)).astype(jnp.float32)
         norm_w = self.param('norm', nn.initializers.ones, (di,))
         g = cast(g * jax.lax.rsqrt(jnp.mean(g * g, -1, keepdims=True) + self.norm_eps) * norm_w)
-        W_out = self.param('out_proj', torch_linear(di), (di, d_model))
+        W_out = self.param('out_proj', lambda rng, shape, dt=jnp.float32:
+                           self.out_proj_init_scale * torch_linear(di)(rng, shape, dt), (di, d_model))
         out = g @ cast(W_out)
 
         if self.reverse:

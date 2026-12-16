@@ -158,3 +158,13 @@ def test_bfloat16_close_to_float32():
     y = Mamba2(64, d_state=16, headdim=16, dtype=jnp.bfloat16).apply(params, jnp.asarray(z["x"]))
     assert y.dtype == jnp.bfloat16
     assert rel(y.astype(jnp.float32), z["y"]) < 3e-2
+
+
+def test_out_proj_init_scale():
+    """out_proj_init_scale multiplies out_proj's init only; every other parameter is the reference's."""
+    u = jnp.ones((1, 8, 32))
+    ref = Mamba2(32, headdim=16).init(jax.random.PRNGKey(0), u)["params"]
+    scaled = Mamba2(32, headdim=16, out_proj_init_scale=0.25).init(jax.random.PRNGKey(0), u)["params"]
+    for k in ref:
+        want = ref[k] * 0.25 if k == "out_proj" else ref[k]
+        assert jnp.allclose(scaled[k], want), k
